@@ -312,17 +312,20 @@ produce an event. `logout` removes credentials, not usage history.
 ### `dtodo`
 
 `dtodo` reads personal tasks from the local Things app and work tasks from
-Wrike. It never creates, edits, completes, or synchronizes tasks. Results are
-JSON on stdout; errors go to stderr with exit status 1 and no partial JSON.
-Requires Node.js 20+. Things access is macOS-only; Wrike works independently
-on other platforms with `--source wrike`.
+Wrike and, optionally, SolarWinds Service Desk. It never creates, edits,
+completes, or synchronizes tasks. Results are JSON on stdout; errors go to
+stderr with exit status 1 and no partial JSON. Requires Node.js 20+. Things
+access is macOS-only; Wrike and SolarWinds work independently on other platforms.
 
 ```bash
 dtodo login                     # Paste Wrike personal token at a hidden prompt
 dtodo login --host app-eu.wrike.com  # Regional account, if needed
-dtodo list                      # Both sources; both must succeed
+dtodo list                      # Things and Wrike; both must succeed
 dtodo list --source things       # Personal tasks only
 dtodo list --source wrike        # Only tasks assigned to the token owner
+dtodo login --source solarwinds --assignee you@work.example  # Paste JWT at hidden prompt
+dtodo list --source solarwinds   # Open tickets assigned to your account email
+dtodo logout --source solarwinds # Remove saved SolarWinds credentials
 dtodo today
 dtodo overdue --source wrike
 dtodo list --source wrike --limit 100 --max-pages 20
@@ -389,22 +392,52 @@ assignments locally and retains the API's `permalink` as `url`; missing or inval
 links fail the command. Wrike tasks may belong to several folders/projects:
 `projectIds` contains the parent IDs, and `project` is null (names are not fetched).
 
+#### SolarWinds Service Desk setup
+
+Use a [SolarWinds Service Desk API token](https://apidoc.samanage.com/) (not an
+Orion or Web Help Desk token). Run `dtodo login --source solarwinds --assignee
+you@work.example` with the email on your Service Desk account, then paste your
+JWT at the hidden prompt. Use `--host apieu.samanage.com` (EU) or `--host
+apiau.samanage.com` (APJ) if needed; the default is `api.samanage.com` (US).
+
+Login verifies ticket-read access, then atomically saves the JWT, regional host,
+and assignee in `solarwinds-credentials.json` under `DTODO_HOME` (default:
+`${XDG_CONFIG_HOME:-~/.config}/dtools/dtodo/`). Like Wrike's cache, it is private
+(mode 600, directory 700 on POSIX) but **not encrypted at rest**. A failed or
+cancelled login leaves the old cache untouched. `dtodo logout --source solarwinds`
+removes only this cache; it doesn't revoke the JWT or affect Wrike credentials.
+
+For an environment-only read, supply `SOLARWINDS_TOKEN` and `SOLARWINDS_ASSIGNEE`
+through a secret manager, with optional `SOLARWINDS_HOST`. These take precedence
+over the cache when a token is supplied; without one, conflicting host or email
+settings are refused. Login also accepts these environment values instead of the
+prompt and flags; login always saves on success.
+
+SolarWinds is opt-in; the default still reads Things and Wrike. SolarWinds uses
+HTTPS GET requests to the regional API only, rejects redirects, and never logs
+the token or email. Use the least-privileged token approved by your organization.
+The API may return
+other visible tickets; `dtodo` locally selects direct user assignments by email
+and excludes resolved, closed, and canceled tickets. Results include incidents
+and service requests, not their workflow subtasks, with a link back to each ticket.
+
 #### Results and date semantics
 
-Results contain `tasks` and `coverage` (count, Wrike page count, completeness,
+Results contain `tasks` and `coverage` (count, API page count, completeness,
 reason, and per-source coverage). Tasks include `source`, `id`, `title`,
 normalized `status`, `sourceStatus`, nullable `dueDate`/`project`, `projectIds`,
 and `url`; Things also includes nullable `area`. Task strings/links are untrusted
 content; nothing is rendered, executed, or opened. No task-content cache is created.
 
 `today` preserves Things' **actual Today list**, including planned tasks without
-a deadline. For Wrike it means **due today**, not a personal planning list or
-all overdue work. `overdue` means a due date before the machine's local calendar
-day. Undated tasks aren't overdue. Things deadlines are local calendar dates;
-Wrike deadlines retain the API's date component without converting midnight UTC
-into the preceding local day.
+a deadline. For Wrike and SolarWinds it means **due today**, not a personal
+planning list or all overdue work. `overdue` means a due date before the machine's
+local calendar day. Undated tasks aren't overdue. Things deadlines are local
+calendar dates; API deadlines retain their source date component without time
+zone conversion.
 
-Wrike pages automatically, with `--limit` as page size (1–1000, default 100) and
+Wrike and SolarWinds page automatically, with `--limit` as requested page size
+(1–1000, default 100) and
 `--max-pages` as the cap (1–100, default 10). These options do not limit Things.
 Date filtering happens after retrieval: always check `coverage.complete`, even
 when no tasks match. A cap returns `complete: false`, `reason: "max_pages"`;
@@ -424,14 +457,15 @@ user-only Windows ACLs. `DTODO_USAGE_LOG=0` disables new logging, not old histor
 Events allowlist command/option names, explicit numeric page-size/page-limit
 values, duration, success/failure, returned task/page counts, completeness,
 coverage reason, and safe error categories. `--source` is recorded only as a
-presence boolean, not its value; login's `--host` is also presence-only.
+presence boolean, not its value; login's `--host` is also presence-only, and
+`--assignee` isn't logged.
 Login/logout events include no task-result statistics. No titles, notes, projects, identities, task IDs,
 links, tokens, response content, argv, or raw errors are logged. Failed commands
 have no result statistics. Unknown commands become `unknown` and parse failures
 record no option values. Logging failure only emits a generic warning and never
 changes command success or JSON output.
 
-`dtodo usage` reads local logs without accessing Things, Wrike, or credentials.
+`dtodo usage` reads local logs without accessing task sources or credentials.
 It summarizes calls, failures, timing, result/page totals, incomplete-result and
 error counts, and option-use frequencies by command. Counts are per invocation,
 not deduplicated tasks. Malformed records count toward `skippedLines`. Date
@@ -608,10 +642,10 @@ bin/dnet                 network command dispatcher
 bin/dask                 browser-question command launcher
 bin/djobs                filtered launchd job listing launcher
 bin/dmail                Microsoft 365 mailbox command launcher
-bin/dtodo                read-only Things/Wrike task command launcher
+bin/dtodo                read-only Things/Wrike/SolarWinds task command launcher
 libexec/djobs/*          listing, config filtering, interval schedules, and tests
 libexec/dmail/*          Graph client, device-code authentication, and tests
-libexec/dtodo/*          Things scripting, Wrike reads, usage logging, and tests
+libexec/dtodo/*          Things scripting, Wrike and SolarWinds reads, usage logging, and tests
 libexec/dnet/*           network implementation scripts
 libexec/dask/*           question server, browser UI, and tests
 examples/dask/*          example question batches
@@ -634,6 +668,7 @@ node --check libexec/djobs/schedules.mjs
 node --check libexec/dtodo/auth.mjs
 node --check libexec/dtodo/todo.mjs
 node --check libexec/dtodo/wrike.mjs
+node --check libexec/dtodo/solarwinds.mjs
 node --check libexec/dtodo/things.mjs
 node --check libexec/dtodo/things.js
 node --check libexec/dtodo/usage.mjs

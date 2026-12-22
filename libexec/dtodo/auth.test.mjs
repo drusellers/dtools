@@ -157,6 +157,65 @@ test('opt-in diagnostics print only host and last five token characters, never t
   assert.equal(errors[0], 'dtodo: Wrike host=app-eu.wrike.com token=[redacted]');
 });
 
+test('SolarWinds verifies access before privately saving, uses the saved account, and logs out independently', async t => {
+  const home = await homeFor(t);
+  const account = 'private-agent@example.test';
+  const token = 'private.jwt.token';
+  const host = 'apieu.samanage.com';
+  const output = [], errors = [], requests = [];
+  await saveCredentials(home, credentials);
+  const options = {
+    env: { DTODO_HOME: home, DTODO_DEBUG: '1' }, stdout: value => output.push(JSON.parse(value)), stderr: value => errors.push(value),
+    tokenPrompt: async ({ source }) => { assert.equal(source, 'solarwinds'); return token; },
+    fetchImpl: async (url, request) => {
+      requests.push(url);
+      assert.equal(url.origin, `https://${host}`);
+      assert.equal(request.method, 'GET');
+      assert.equal(request.redirect, 'error');
+      assert.equal(request.headers['X-Samanage-Authorization'], `Bearer ${token}`);
+      return new Response(JSON.stringify([{ id: 3, name: 'private-ticket', state: 'New', href: 'https://work.example.test/incidents/3',
+        assignee: { is_user: true, email: account } }]));
+    },
+  };
+  const login = ['login', '--source', 'solarwinds', '--assignee', account.toUpperCase(), '--host', host];
+  assert.equal(await main(login, options), 0);
+  assert.deepEqual(output.shift(), { status: 'signed_in' });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].searchParams.get('per_page'), '1');
+  const saved = { version: 1, token, host, assignee: account };
+  assert.deepEqual(await loadCredentials(home, 'solarwinds'), saved);
+  if (process.platform !== 'win32') assert.equal((await stat(join(home, 'solarwinds-credentials.json'))).mode & 0o777, 0o600);
+  assert.equal(await main(['list', '--source', 'solarwinds'], options), 0);
+  assert.equal(output.shift().tasks[0].id, '3');
+  assert.equal(await main(login, { ...options, tokenPrompt: async () => 'private-replacement', fetchImpl: async () => ({ ok: false, status: 401 }) }), 1);
+  assert.equal(await main(login, { ...options, tokenPrompt: async () => { throw new Error('Login cancelled.'); } }), 1);
+  assert.equal(await main(['list', '--source', 'solarwinds'], { ...options, env: { ...options.env, SOLARWINDS_HOST: 'api.samanage.com' } }), 1);
+  assert.deepEqual(await loadCredentials(home, 'solarwinds'), saved);
+  assert.equal(await main(['logout', '--source', 'solarwinds'], { ...options, env: { ...options.env, SOLARWINDS_TOKEN: token }, fetchImpl: () => assert.fail('no request') }), 0);
+  assert.deepEqual(output, [{ status: 'signed_out', environmentTokenActive: true }]);
+  assert.equal(await loadCredentials(home, 'solarwinds'), null);
+  assert.deepEqual(await loadCredentials(home), credentials);
+  const logs = await readFile(join(home, 'usage', `${new Date().toISOString().slice(0, 10)}.jsonl`), 'utf8');
+  assert.doesNotMatch(logs + errors.join('\n'), /private|samanage|example\.test/);
+});
+
+test('SolarWinds environment login needs no prompt and validates options before requests', async t => {
+  const home = await homeFor(t);
+  const env = { DTODO_HOME: home, DTODO_USAGE_LOG: '0', SOLARWINDS_TOKEN: 'fake.jwt.token', SOLARWINDS_ASSIGNEE: 'me@example.test', SOLARWINDS_HOST: 'apiau.samanage.com' };
+  let requests = 0;
+  const options = { env, stdout: () => {}, stderr: () => {}, tokenPrompt: () => assert.fail('no prompt'), fetchImpl: async url => {
+    assert.equal(url.origin, 'https://apiau.samanage.com');
+    requests++;
+    return new Response('[]');
+  } };
+  for (const args of [['login', '--source', 'things'], ['logout', '--source', 'things'], ['login', '--assignee', 'me@example.test'],
+    ['login', '--source', 'solarwinds', '--host', 'app-eu.wrike.com'], ['login', '--source', 'solarwinds', '--token', 'fake'],
+    ['login', '--source', 'solarwinds', '--assignee', 'invalid'], ['logout', '--source', 'solarwinds', '--assignee', 'me@example.test']]) assert.throws(() => parseArgs(args));
+  assert.equal(await main(['login', '--source', 'solarwinds'], options), 0);
+  assert.equal(requests, 1);
+  assert.deepEqual(await loadCredentials(home, 'solarwinds'), { version: 1, token: env.SOLARWINDS_TOKEN, assignee: env.SOLARWINDS_ASSIGNEE, host: env.SOLARWINDS_HOST });
+});
+
 test('hidden prompt does not echo input and restores terminal mode on submit, interrupt, or EOF', async () => {
   for (const ending of ['\r', '\u0003', 'end']) {
     const input = new PassThrough();

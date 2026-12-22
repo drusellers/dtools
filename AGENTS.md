@@ -34,7 +34,12 @@ Guidance for AI agents and maintainers working in this repository.
   logout removes the cache only. Never log tokens or task content, or commit caches.
   Usage logs follow dmail's private daily rotation, 90-day retention, numeric/
   command-shape allowlists, and non-fatal failures; respect `DTODO_USAGE_LOG=0`.
-  Tests use fake Wrike responses and temporary log homes, never real credentials.
+  SolarWinds Service Desk is opt-in, uses environment overrides or a separate
+  private credential cache, and uses GET requests to allowlisted regional API
+  hosts. Login verifies ticket-read access before atomic storage; logout only
+  removes the selected source's cache. Return only unfinished tickets directly
+  assigned to the configured email. Never log the token or email.
+  Tests use fake API responses and temporary log homes, never real credentials.
 - `dnet` is currently macOS-specific. Future tools may target Linux or Windows,
   but do not make `dnet` pretend to support platforms it cannot safely manage.
 
@@ -75,6 +80,7 @@ node --check libexec/djobs/schedules.mjs
 node --check libexec/dtodo/auth.mjs
 node --check libexec/dtodo/todo.mjs
 node --check libexec/dtodo/wrike.mjs
+node --check libexec/dtodo/solarwinds.mjs
 node --check libexec/dtodo/things.mjs
 node --check libexec/dtodo/things.js
 node --check libexec/dtodo/usage.mjs
