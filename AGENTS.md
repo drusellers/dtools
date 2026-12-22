@@ -67,24 +67,10 @@ Guidance for AI agents and maintainers working in this repository.
 
 ## Checks before committing
 
-Run syntax checks for shell files:
+Run the same shell and JavaScript syntax checks and tests as CI:
 
 ```bash
-bash -n bin/dnet bin/dask bin/dmail bin/djobs bin/dtodo libexec/dnet/*
-node --check libexec/dask/ask.mjs
-node --check libexec/dask/app.js
-node --check libexec/dmail/mail.mjs
-node --check libexec/dmail/usage.mjs
-node --check libexec/djobs/jobs.mjs
-node --check libexec/djobs/schedules.mjs
-node --check libexec/dtodo/auth.mjs
-node --check libexec/dtodo/todo.mjs
-node --check libexec/dtodo/wrike.mjs
-node --check libexec/dtodo/solarwinds.mjs
-node --check libexec/dtodo/things.mjs
-node --check libexec/dtodo/things.js
-node --check libexec/dtodo/usage.mjs
-node --test libexec/dnet/tests/*.test.mjs libexec/dask/*.test.mjs libexec/dmail/*.test.mjs libexec/djobs/*.test.mjs libexec/dtodo/*.test.mjs
+bash scripts/check
 ```
 
 Keep tests non-mutating by default. The `dask` tests use ephemeral loopback
@@ -95,7 +81,7 @@ explicitly isolated behind an opt-in flag.
 
 ## Releases
 
-`.github/workflows/release.yml` packages the repository on pushes to `main` and
-creates a GitHub release with a tarball and SHA-256 checksum. If the repository
+`.github/workflows/release.yml` packages the tested commit after checks pass on
+pushes to `main`, creating a GitHub release with a tarball and SHA-256 checksum. If the repository
 layout changes, ensure the release archive still contains `bin/`, `libexec/`,
 `README.md`, and `AGENTS.md`.

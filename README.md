@@ -655,31 +655,21 @@ examples/djobs/*         example job exclusions
 
 ## Checks
 
-These checks do not change networking settings, use sudo, or launch a browser:
+GitHub Actions runs the syntax checks and tests on Ubuntu and macOS with Node.js
+20 (the minimum supported version) and 24 (LTS). Run the same checks locally:
 
 ```bash
-bash -n bin/dnet bin/dask bin/dmail bin/djobs bin/dtodo libexec/dnet/*
-node --check libexec/dask/ask.mjs
-node --check libexec/dask/app.js
-node --check libexec/dmail/mail.mjs
-node --check libexec/dmail/usage.mjs
-node --check libexec/djobs/jobs.mjs
-node --check libexec/djobs/schedules.mjs
-node --check libexec/dtodo/auth.mjs
-node --check libexec/dtodo/todo.mjs
-node --check libexec/dtodo/wrike.mjs
-node --check libexec/dtodo/solarwinds.mjs
-node --check libexec/dtodo/things.mjs
-node --check libexec/dtodo/things.js
-node --check libexec/dtodo/usage.mjs
-node --test libexec/dnet/tests/*.test.mjs libexec/dask/*.test.mjs libexec/dmail/*.test.mjs libexec/djobs/*.test.mjs libexec/dtodo/*.test.mjs
+bash scripts/check
 ```
+
+These checks do not change networking settings, use sudo, or launch a browser.
 
 ## Releases
 
-Commits pushed to `main` create a GitHub release through GitHub Actions. Each
-release includes a `dtools-<tag>.tar.gz` archive and a SHA-256 checksum. After
-uploading both assets, the release workflow dispatches `update-dtools.yml` in
+GitHub Actions releases commits pushed to `main` only after all checks pass.
+Each release includes a `dtools-<tag>.tar.gz` archive of the tested commit and a
+SHA-256 checksum. After uploading both assets, the release workflow dispatches
+`update-dtools.yml` in
 [`drusellers/homebrew-tap`](https://github.com/drusellers/homebrew-tap) with the
 exact release tag. That workflow verifies the checksum, updates and validates
 `Formula/dtools.rb`, and opens a pull request; it does not automatically merge it.
@@ -688,8 +678,9 @@ Configure the `HOMEBREW_TAP_TOKEN` Actions secret in this repository with a
 fine-grained personal access token scoped to `drusellers/homebrew-tap` and
 **Actions: write** permission. The default `GITHUB_TOKEN` cannot dispatch a
 workflow in another repository. If the secret is missing or dispatch fails,
-the release workflow fails, but the already-published release remains available.
-The tap update runs separately; check its Actions run for validation/PR results.
+the Homebrew job fails without affecting the published release. After fixing the
+issue, re-run failed jobs to retry the dispatch without publishing again. Check
+the tap repository's Actions run for validation and pull request results.
 New commands or archive layout changes still require manual formula changes.
 
 ## License

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+for script in bin/* libexec/dnet/*; do
+  [ -f "$script" ] || continue
+  bash -n "$script"
+done
+
+find libexec -type f \( -name '*.js' -o -name '*.mjs' \) -exec bash -c '
+  for script; do
+    node --check "$script" || exit
+  done
+' _ {} +
+
+node --test

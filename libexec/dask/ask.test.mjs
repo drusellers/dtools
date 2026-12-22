@@ -134,7 +134,24 @@ test('rejects foreign hosts, origins, content types and invalid bodies without f
   assert.equal((await post(session, valid, { 'Content-Type': 'text/plain' })).status, 415);
   assert.equal((await post(session, '{')).status, 400);
   assert.equal((await post(session, { status: 'answered', answers: [] })).status, 400);
-  assert.equal((await post(session, 'x'.repeat(1024 * 1024 + 1))).status, 413);
+  // The server rejects the declared size before reading the body. Sending the
+  // body races the response and can surface a socket reset instead of the 413.
+  const oversizedStatus = await new Promise((resolve, reject) => {
+    const req = request(session.url + 'answers', {
+      method: 'POST',
+      headers: {
+        Origin: new URL(session.url).origin,
+        'Content-Type': 'application/json',
+        'Content-Length': 1024 * 1024 + 1,
+      },
+    }, (response) => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  assert.equal(oversizedStatus, 413);
   assert.equal((await post(session, valid)).status, 200);
   assert.equal((await session.result).status, 'answered');
   assert.equal((await post(session, valid)).status, 409);

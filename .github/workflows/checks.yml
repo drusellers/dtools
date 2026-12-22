@@ -11,28 +11,28 @@ permissions:
 jobs:
   checks:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        node: ['20', '24']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: '20'
-      - name: Shell syntax
-        run: bash -n bin/dnet bin/dask bin/dmail bin/djobs bin/dtodo libexec/dnet/*
-      - name: JavaScript syntax
-        run: |
-          node --check libexec/dask/ask.mjs
-          node --check libexec/dask/app.js
-          node --check libexec/dmail/mail.mjs
-          node --check libexec/djobs/jobs.mjs
-          node --check libexec/djobs/schedules.mjs
-          node --check libexec/dtodo/auth.mjs
-          node --check libexec/dtodo/todo.mjs
-          node --check libexec/dtodo/wrike.mjs
-          node --check libexec/dtodo/things.mjs
-          node --check libexec/dtodo/things.js
-          node --check libexec/dtodo/usage.mjs
-      - name: CLI and browser tests
-        run: node --test libexec/dnet/tests/*.test.mjs libexec/dask/*.test.mjs libexec/dmail/*.test.mjs libexec/djobs/*.test.mjs libexec/dtodo/*.test.mjs
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Syntax and tests
+        run: bash scripts/check
+
+  release:
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'drusellers/dtools'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    secrets:
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
